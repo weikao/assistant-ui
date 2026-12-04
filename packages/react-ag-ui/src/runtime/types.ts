@@ -1,4 +1,5 @@
 import type {
+  AppendMessage,
   CreateAppendMessage,
   AttachmentAdapter,
   DictationAdapter,
@@ -72,6 +73,12 @@ export type UseAgUiRuntimeOptions = ExternalStoreSharedOptions & {
   autoCancelPendingToolCalls?: boolean | undefined;
   onError?: (e: Error) => void;
   onCancel?: () => void;
+  /**
+   * Optional gate invoked before new-message appends (non-edit). Return
+   * `true` to consume the message (skip `core.append`), e.g. enqueue it
+   * while a run is in flight. Any other return value proceeds with append.
+   */
+  onNew?: (message: AppendMessage) => boolean | void | Promise<boolean | void>;
   adapters?: UseAgUiRuntimeAdapters;
 };
 

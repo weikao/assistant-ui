@@ -67,7 +67,10 @@ export class RunAggregator {
     | { kind: "text"; key: string }
     | { kind: "reasoning"; key: string }
     | { kind: "tool-call"; toolCallId: string }
+    | { kind: "steer-notice"; messageId: string }
   )[] = [];
+  // ai-reason 扩展：steering 指示条内容（messageId → 包裹原文），按注入时刻占位 partOrder
+  private readonly steerNotices = new Map<string, string>();
   private textPartCounter = 0;
   private serverMessageIdReported = false;
 
@@ -96,6 +99,7 @@ export class RunAggregator {
         this.toolCalls.clear();
         this.lastResolvedToolCallId = undefined;
         this.partOrder.length = 0;
+        this.steerNotices.clear();
         this.textPartCounter = 0;
         this.activeTextMessageId = undefined;
         this.interrupts = undefined;
@@ -271,6 +275,29 @@ export class RunAggregator {
           entry.mcpAppResourceUri = resourceUri;
           this.emit();
         }
+        break;
+      }
+
+      case "CUSTOM": {
+        // ai-reason 扩展：轮次安全边界落库的 steering（steering_committed）→ 在当前位置
+        // 插入 data part（插入点语义）。一个回复内多次引导按各自注入时刻分散占位，
+        // 不集中堆顶；渲染层经 components.data.by_name['steer-notice'] 同型渲染。
+        if (event.name !== "steering_committed") break;
+        const v = (event.value ?? {}) as Record<string, unknown>;
+        const steerMessageId =
+          typeof v.messageId === "string" ? v.messageId : undefined;
+        if (!steerMessageId || this.steerNotices.has(steerMessageId)) break;
+        this.steerNotices.set(
+          steerMessageId,
+          typeof v.content === "string" ? v.content : "",
+        );
+        this.partOrder.push({
+          kind: "steer-notice",
+          messageId: steerMessageId,
+        });
+        // 轮次边界：其后到达的匿名文本应开新 part，不得续写引导前文本（同 tool-call 边界语义）
+        this.activeTextMessageId = undefined;
+        this.emit();
         break;
       }
 
@@ -457,6 +484,18 @@ export class RunAggregator {
     const snapshot: ThreadAssistantMessagePart[] = [];
 
     for (const part of this.partOrder) {
+      if (part.kind === "steer-notice") {
+        snapshot.push({
+          type: "data",
+          name: "steer-notice",
+          data: {
+            messageId: part.messageId,
+            content: this.steerNotices.get(part.messageId) ?? "",
+          },
+        });
+        continue;
+      }
+
       if (part.kind === "reasoning") {
         if (this.showThinking) {
           const buffer = this.reasoningParts.get(part.key) ?? "";

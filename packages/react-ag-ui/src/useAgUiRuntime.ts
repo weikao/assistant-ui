@@ -67,6 +67,10 @@ export function useAgUiRuntime(
   }
 
   const core = coreRef.current;
+  // Host-provided append gate (e.g. queue-while-running). Read via ref so the
+  // memoized store never captures a stale closure and no memo deps churn.
+  const onNewRef = useRef(options.onNew);
+  onNewRef.current = options.onNew;
   core.updateOptions({
     agent: options.agent,
     logger,
@@ -150,7 +154,11 @@ export function useAgUiRuntime(
         }),
         unstable_enableToolInvocations: true,
         setToolStatuses,
-        onNew: (message: AppendMessage) => core.append(message),
+        onNew: async (message: AppendMessage) => {
+          const gate = onNewRef.current;
+          if (gate && (await gate(message)) === true) return;
+          await core.append(message);
+        },
         onEdit: (message: AppendMessage) => core.edit(message),
         onReload: (parentId: string | null, config: { runConfig?: any }) =>
           core.reload(parentId, config),

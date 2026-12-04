@@ -41,6 +41,7 @@ import {
   type DirectiveChipProps,
 } from "./nodes/DirectiveNode";
 import { SyncPlugin } from "./plugins/SyncPlugin";
+import { enterKeyAction } from "./enterKeyAction";
 import { DirectivePlugin } from "./plugins/DirectivePlugin";
 import type { DirectivePluginProps } from "./plugins/DirectivePlugin";
 
@@ -98,21 +99,16 @@ function KeyboardPlugin({
           // (Shift+Enter = newline) is unchanged.
           if (delegateToPlugins(event)) return true;
 
-          if (event.shiftKey) return false;
-
-          if (submitMode === "none") return false;
-
-          const isRunning = aui.thread().getState().isRunning;
-          if (isRunning) return false;
-
-          let shouldSubmit = false;
-          if (submitMode === "ctrlEnter") {
-            shouldSubmit = event.ctrlKey || event.metaKey;
-          } else if (submitMode === "enter") {
-            shouldSubmit = !event.ctrlKey && !event.metaKey;
-          }
-
-          if (shouldSubmit) {
+          // [PATCH] 运行中不再就地拦截 Enter：提交决策统一走 enterKeyAction，
+          // 运行中发送由 runtime 排队闸门（快照入队）接管，与发送按钮同口径。
+          const action = enterKeyAction({
+            submitMode,
+            shiftKey: event.shiftKey,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            isRunning: aui.thread().getState().isRunning,
+          });
+          if (action === "submit") {
             event.preventDefault();
             aui.composer().send();
             return true;
