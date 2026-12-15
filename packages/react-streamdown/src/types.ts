@@ -164,6 +164,8 @@ export type PluginConfig = {
   cjk?: unknown | false | undefined;
   /** Mermaid diagram plugin. Must be explicitly provided. */
   mermaid?: unknown | false | undefined;
+  /** [ai-reason vendored patch] 自定义语言围栏渲染器（streamdown plugins.renderers），mergePlugins 透传。 */
+  renderers?: NonNullable<StreamdownProps["plugins"]>["renderers"];
 };
 
 /**
